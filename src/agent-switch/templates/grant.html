@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{# grant link from the chat shows what an agent asks for; only the button switches (POST + token) #}
+{% block title %}Freigabe anfragen · Agent-Rechte{% endblock %}
+{% block body %}
+<div class="top">
+  <h1><a href="/">🛡</a> Freigabe-Anfrage</h1>
+  <span class="sub">angemeldet als {{ user }} · Stand {{ snap.now|local }}</span>
+  <nav><a href="/">Übersicht</a><a href="/protokoll">Protokoll</a></nav>
+</div>
+{% if req.errors %}<div class="err"><b>Diese Anfrage kann nicht freigegeben werden, es wurde nichts geschaltet.</b>
+  {% for e in req.errors %}<div>{{ e }}</div>{% endfor %}</div>{% endif %}
+{% if denied %}<div class="err"><b>Nicht geschaltet:</b> {{ denied }}.</div>{% endif %}
+<div class="tile grant">
+  {% if req.von %}<div class="sub">Anfrage von <b>{{ req.von }}</b></div>{% endif %}
+  <h2>Grund</h2>
+  <div class="reason">{{ req.reason or '–' }}</div>
+  <h2>Freigaben{% if req.minutes %} · {{ req.minutes|minutes }}{% if until %}, bis {{ until|local }}{% endif %}{% endif %}</h2>
+  {% for i in req.items %}{% set c = current.get(i.name) %}
+  <div class="trow">
+    <span class="n mono">{{ i.name }}{% if i.kind == 'toolset' %}_{% endif %}</span>
+    <span class="sub">{{ 'Toolset' if i.kind == 'toolset' else 'Gerät (ssh-mcp)' }} · jetzt {{ LABELS[c.mode] if c else '?' }}{% if c and c.until %} bis {{ c.until|local }}{% endif %}</span>
+    <span class="pill {{ {'read':'g','write':'w','root':'r'}[i.mode] }}">{{ LABELS[i.mode] }}</span>
+  </div>
+  {% else %}<div class="sub">keine gültigen Einträge</div>{% endfor %}
+  <div class="foot">
+    {% if token %}
+    <form method="post" action="/grant">
+      {% for k, v in fields.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+      <input type="hidden" name="token" value="{{ token }}">
+      <button class="btn red">Freigeben</button>
+    </form>
+    <a class="btn" href="/">Nicht freigeben</a>
+    <span class="sub">Gilt ab dem Klick; die Seite ist 15 Minuten gültig. Danach fällt alles von selbst auf den Standard zurück.</span>
+    {% else %}
+    <a class="btn" href="/">zur Übersicht</a>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+{% block script %}{% endblock %}

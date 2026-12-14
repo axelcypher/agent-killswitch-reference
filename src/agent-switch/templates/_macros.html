@@ -1,0 +1,36 @@
+{% macro toolset_row(t, back) -%}
+<div class="trow">
+  <span class="n mono"><a href="/toolset/{{ t.target }}" target="_top">{{ t.target }}_</a></span>
+  <span class="until">{% if t.mode == 'write' %}{{ L.until }} {{ t.until|local }}{% endif %}</span>
+  <form class="seg" method="post" action="/set/toolset?back={{ back }}" data-dur>
+    <input type="hidden" name="target" value="{{ t.target }}"><input type="hidden" name="minutes" value="">
+    <button name="mode" value="off" class="{% if t.mode == 'off' %}on off{% endif %}">{{ L.off }}</button>
+    <button name="mode" value="read" class="{% if t.mode == 'read' %}on{% endif %}">{{ L.read }}</button>
+    {% if t.target != 'ssh' %}<button name="mode" value="write" class="{% if t.mode == 'write' %}on write{% endif %}">{{ L.write }}</button>{% endif %}
+  </form>
+</div>
+{%- endmacro %}
+
+{% macro device_row(d, back) -%}
+<div class="trow">
+  <span class="n mono" title="{{ d.address }}{% if d.note %} · {{ d.note }}{% endif %}">{{ d.name }}</span>
+  <span class="until r">{% if d.mode == 'root' %}{{ L.until }} {{ d.until|local }}{% endif %}</span>
+  <form class="seg" method="post" action="/set/device?back={{ back }}" data-dur>
+    <input type="hidden" name="name" value="{{ d.name }}"><input type="hidden" name="minutes" value="">
+    <button name="mode" value="off" class="{% if d.mode == 'off' %}on off{% endif %}">{{ L.off }}</button>
+    <button name="mode" value="read" class="{% if d.mode == 'read' %}on{% endif %}">{{ L.read }}</button>
+    <button name="mode" value="root" class="{% if d.mode == 'root' %}on root{% endif %}">root</button>
+  </form>
+</div>
+{%- endmacro %}
+
+{% macro durations(snap) -%}
+<span class="dur">
+{% for m in snap.durations %}<label><input type="radio" name="dur" value="{{ m }}"{% if m == snap.default_duration %} checked{% endif %}><span>{{ m|minutes }}</span></label>{% endfor %}
+</span>
+{%- endmacro %}
+
+{% macro grants_pill(snap) -%}
+{% set n = (snap.toolsets|selectattr('mode', 'equalto', 'write')|list|length) + (snap.devices|selectattr('mode', 'equalto', 'root')|list|length) %}
+{% if n %}<span class="pill w">{{ n }} {{ L.grants if n > 1 else L.grant }}</span>{% else %}<span class="pill g">{{ L.all_read }}</span>{% endif %}
+{%- endmacro %}

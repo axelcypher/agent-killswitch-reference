@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "_macros.html" import toolset_row, device_row, durations, grants_pill with context %}
+{% block body %}
+<div class="top">
+  <h1>🛡 Agent-Rechte</h1>{{ grants_pill(snap) }}
+  <span class="sub">angemeldet als {{ user }} · Stand {{ snap.now|local }}</span>
+  <nav><a href="/">Übersicht</a><a href="/protokoll">Protokoll</a></nav>
+</div>
+{% if request and request.query_params.get('freigegeben') %}<div class="okmsg">Freigabe per Link erteilt, siehe „Letzte Änderungen“.</div>{% endif %}
+{% if errors %}<div class="err">{% for k, v in errors.items() %}<div><b>{{ k }}</b>: {{ v }}</div>{% endfor %}</div>{% endif %}
+<div class="tile">
+  <div class="grid2">
+    <div>
+      <h2>Infrastruktur (MCP) · aus · lesen · schreiben</h2>
+      {% for t in snap.toolsets if t.target != 'ssh' %}{{ toolset_row(t, '/') }}{% endfor %}
+      <h2>immer schreibbar</h2>
+      <div class="chips">
+        {% for a in snap.always %}<a class="pill b mono" href="/toolset/{{ a }}">{{ a }}_</a>{% endfor %}
+        {% for a in snap.readonly %}<a class="pill mono" href="/toolset/{{ a }}">{{ a }}_ (nur lesen)</a>{% endfor %}
+      </div>
+    </div>
+    <div>
+      <h2>Geräte (ssh-mcp) · aus · lesen · root</h2>
+      {% for t in snap.toolsets if t.target == 'ssh' %}{{ toolset_row(t, '/') }}{% endfor %}
+      {% for d in snap.devices %}{{ device_row(d, '/') }}{% endfor %}
+      <h2>Zertifikate und Tokens</h2>
+      <div class="trow"><span class="n sub">
+        {% if snap.root_cert %}root-Zertifikat für {{ snap.root_cert.principals|join(', ') }}, gültig bis {{ snap.root_cert.valid_before|isolocal }}, alle 15 min neu{% else %}kein root-Zertifikat{% endif %}<br>
+        {% if snap.k3s_token %}k3s-Schreib-Token (kube-system/mcp-editor) bis {{ snap.k3s_token.expires|isolocal }}{% else %}kein k3s-Schreib-Token{% endif %}
+      </span></div>
+      {% set pinned = snap.devices|selectattr('pinned')|list %}
+      {% if pinned %}<h2>Host-Keys (ssh-mcp)</h2>
+      <div class="trow"><span class="n sub" title="{{ pinned|map(attribute='name')|join(', ') }}">{{ pinned|length }} gemerkt; nach einer Neuinstallation hier vergessen</span>
+        <form method="post" action="/set/unpin?back=/" class="unpin"
+          onsubmit="return confirm('Host-Key von ' + this.name.value + ' vergessen? Die nächste Verbindung merkt sich den Key neu.')">
+          <select name="name">{% for d in pinned %}<option>{{ d.name }}</option>{% endfor %}</select>
+          <button>vergessen</button></form></div>{% endif %}
+    </div>
+  </div>
+  <div class="foot">
+    <span class="sub">Dauer für neue Freigaben</span>{{ durations(snap) }}
+    <span class="sub">(root höchstens {{ snap.root_max|minutes }})</span>
+    <span class="sp"></span>
+    <form method="post" action="/catalog/refresh"><button class="btn">Tool-Liste neu laden</button></form>
+    <form method="post" action="/set/all-read"><button class="btn red">Alles auf lesen</button></form>
+  </div>
+  <div class="sub" style="margin-top:8px">Tool-Liste vom {{ snap.catalog_at|local('%d.%m. %H:%M') if snap.catalog_at else '–' }}.
+    Ausführen-Tools (z. B. <span class="mono">proxmox_execute_vm_command</span>) gibt nur die Toolset-Seite einzeln frei.</div>
+</div>
+<h2>Letzte Änderungen</h2>
+<div class="tile"><table class="events"><tbody>
+{% for e in events %}<tr><td class="mono">{{ e.at|when }}</td><td>{{ e.user }}</td><td>{{ e.action }}</td><td class="mono">{{ e.subject }}</td><td class="desc">{{ e.detail|localtext }}</td></tr>
+{% else %}<tr><td class="sub">noch nichts</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

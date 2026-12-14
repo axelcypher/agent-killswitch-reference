@@ -1,0 +1,106 @@
+## agent-switch: how the gateway targets are switched (killswitch). Target names as in ../agentgateway.yaml.
+##
+## Every target gets one of these modes in agent-switch (Homepage tile or agent-switch.example.lan):
+##   off    no tool of the target can be called
+##   read   only tools of class "lesen" (and "immer")
+##   write  all tools except "ausfuehren" and blocked ones, until the grant ends (30 min, 2 h, 8 h, 12 h)
+## Targets under `always` are not switched (work apps); `readonly` targets have no write tools.
+## tools/list always shows every tool of a target that is not off, so a grant works without reconnecting;
+## a blocked call answers JSON-RPC -32602 "unknown resource".
+
+## class of a tool, in this order: entry under `classes`, the MCP annotation readOnlyHint, the name
+## patterns under `read_patterns`, else "schreiben" (new tools are treated as writing until classified)
+##   lesen       allowed in read and write
+##   schreiben   allowed in write
+##   ausfuehren  runs arbitrary commands: allowed only when switched on per tool on the toolset page
+##   immer       always allowed while the target is not off (the server limits it itself)
+
+defaults:
+  ## mode after the first start and after every grant ends
+  mode: read
+  durations: [30, 120, 480, 720]   # minutes
+  default_duration: 120
+  root_max_minutes: 480
+
+always:
+  - homeassistant
+  - ha-admin
+  - obsidian-vault
+  - mealie
+  - immich
+  - immich-extra
+
+readonly:
+  - logs
+  - logarchiv
+  - metrics
+
+## switched targets, in the order of the tile; k3s and ssh are special (see README)
+switched:
+  - proxmox
+  - pbs
+  - komodo
+  - k3s
+  - opnsense
+  - unifi
+  - synology
+  - hashicorp-vault
+  - fritzbox
+  - cloudflare
+  - ssh
+
+# collapsed Homepage card (/kachel/mcp) leaves these switches out; the full tile shows them,
+# and the card names them in its bottom line while one of them is on write
+tile_hidden:
+  - pbs
+  - unifi
+  - fritzbox
+
+read_patterns:
+  - '^(get|list|find|search|read|show|describe|query|check|test|compare|discover|count|lookup|whoami|docs|preview|analyze)(_|$)'
+  - '_(get|list|info|status|stats|statistics|summary|health|log|logs|top|history|index|details|usage|version|config|settings|evidence|diagnostics|time|ip|ip_addresses)$'
+  - '^(pods_log|nodes_log|events_list|namespaces_list|projects_list|api_resources_list|nodes_top|pods_top)$'
+
+classes:
+  proxmox:
+    execute_vm_command: ausfuehren
+    get_cluster_join_info: schreiben   # shows the join secret
+  opnsense:
+    ssh_execute: ausfuehren
+    ssh_batch_execute: ausfuehren
+    cli_execute: ausfuehren
+    ssh_show_pf_rules: lesen
+    ssh_show_routing: lesen
+    ssh_system_status: lesen
+    cli_show_routing: lesen
+    test_connection: lesen
+    configure: ausfuehren             # points the server at another host and API key
+  k3s:
+    pods_exec: ausfuehren
+    pods_run: schreiben
+  unifi:
+    unifi_execute: schreiben          # meta tool, runs any UniFi tool
+    unifi_batch: schreiben
+    unifi_batch_cancel: schreiben
+    unifi_load_tools: lesen
+    unifi_tool_index: lesen
+    unifi_batch_status: lesen
+    unifi_get_support_bundle: lesen
+  cloudflare:
+    execute: schreiben                # runs any API call
+    search: lesen
+    docs: lesen
+    whoami: lesen
+    submit_feedback: schreiben
+  hashicorp-vault:
+    write_secret: immer               # vault-mcp: agent paths always, other paths only while hashicorp-vault is write
+  synology:
+    get_file_content: lesen
+  komodo:
+    get_stack: schreiben              # shows environment values of the stack (secrets)
+  ssh:
+    hosts: lesen
+    exec: lesen                       # as user agent (no sudo); devices that are off are refused by ssh-mcp
+    read_file: lesen
+    exec_root: root                   # only devices switched to root (certificate root@<device>)
+    write_file: root

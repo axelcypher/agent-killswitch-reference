@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% from "_macros.html" import toolset_row, durations, grants_pill with context %}
+{% block title %}{{ target }}_ · Agent-Rechte{% endblock %}
+{% block body %}
+<div class="top">
+  <h1><a href="/">🛡</a> <span class="mono" style="font-size:18px">{{ target }}_</span></h1>
+  {% if mode == 'always' %}<span class="pill b">immer schreibbar</span>{% elif mode == 'write' %}<span class="pill w">schreiben bis {{ ts.until|local }}</span>{% elif mode == 'off' %}<span class="pill x">aus</span>{% else %}<span class="pill g">lesen</span>{% endif %}
+  <span class="sub">{{ rows|length }} Tools · <a href="{{ note_url }}" target="_blank" rel="noopener">Tool-Notiz im Vault</a></span>
+  <nav><a href="/">Übersicht</a><a href="/protokoll">Protokoll</a></nav>
+</div>
+{% if ts %}
+<div class="tile">{{ toolset_row(ts, '/toolset/' ~ target) }}
+  <div class="foot"><span class="sub">Dauer für neue Freigaben</span>{{ durations(snap) }}</div>
+</div>
+{% endif %}
+<h2>Tools · Klasse aus Festlegung, MCP-Annotation oder Name; Einstellung gilt sofort</h2>
+<div class="tile"><table>
+<thead><tr><th></th><th>Tool</th><th>Klasse</th><th>Beschreibung</th><th>Einstellung</th></tr></thead>
+<tbody>
+{% for r in rows %}
+<tr>
+  <td title="{{ 'jetzt erlaubt' if r.allowed else 'jetzt gesperrt' }}"><span class="dot {{ 'ok' if r.allowed else 'no' }}"></span></td>
+  <td class="mono">{{ r.name }}</td>
+  <td><span class="pill {{ {'lesen':'g','schreiben':'w','ausfuehren':'r','immer':'b','root':'r'}[r.cls] }}">{{ CLASS_LABELS[r.cls] }}</span><div class="sub">{{ r.source }}</div></td>
+  <td class="desc">{{ r.description[:400] }}{% if r.description|length > 400 %} …{% endif %}</td>
+  <td>{% if mode != 'always' %}
+    <form method="post" action="/set/tool?back=/toolset/{{ target }}" class="k">
+      <input type="hidden" name="target" value="{{ target }}"><input type="hidden" name="name" value="{{ r.name }}">
+      <select name="value" onchange="this.form.submit()">
+        <option value="" {% if not r.override %}selected{% endif %}>Standard</option>
+        <option value="gesperrt" {% if r.override == 'gesperrt' %}selected{% endif %}>gesperrt</option>
+        <option value="bei-schreiben" {% if r.override == 'bei-schreiben' %}selected{% endif %}>bei schreiben</option>
+        <option value="immer" {% if r.override == 'immer' %}selected{% endif %}>immer (auch bei lesen)</option>
+      </select>
+    </form>{% endif %}
+  </td>
+</tr>
+{% else %}<tr><td></td><td colspan="4" class="sub">Noch keine Tool-Liste (wird beim Start und alle 10 Minuten vom Gateway geholt).</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% from "_macros.html" import toolset_row with context %}
+{# collapsed Homepage card only the switches of the left half without tile_hidden (toolsets.yaml), the iframe fills the card #}
+{% block body %}
+<div class="tile mini">
+  {% if errors %}<div class="err">{{ errors|length }} error{{ 's' if errors|length > 1 }}, expand for details</div>{% endif %}
+  {% for t in snap.toolsets if t.target != 'ssh' and t.target not in hidden %}{{ toolset_row(t, '/kachel/mcp') }}{% endfor %}
+  {# what the card does not show must not hide a grant: hidden toolsets on write, devices on root #}
+  {% set write = snap.toolsets|selectattr('target', 'in', hidden)|selectattr('mode', 'equalto', 'write')|list %}
+  {% set root = snap.devices|selectattr('mode', 'equalto', 'root')|list %}
+  {% if write %}<div class="more w">write: {% for t in write %}{{ t.target }} {{ L.until }} {{ t.until|local }}{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
+  {% if root %}<div class="more">root: {{ root|map(attribute='name')|join(', ') }}</div>{% endif %}
+</div>
+{% endblock %}

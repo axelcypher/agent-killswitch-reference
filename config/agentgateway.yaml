@@ -1,0 +1,73 @@
+# yaml-language-server: $schema=https://agentgateway.dev/schema/config
+### ----------------------------------------------- ###
+### agentgateway: one MCP endpoint for all servers  ###
+### ----------------------------------------------- ###
+## Variables in braces are expanded from the container environment (vaultagent file `gateway`);
+## the backend tokens are files under /run/secrets (vaultagent files/gateway_*, key.file).
+## The whole file is expanded, comments included: never write a dollar sign in a comment.
+## Tools are prefixed with the target name, e.g. `proxmox_get_nodes`.
+## Target names: lowercase letters, digits, '-' and '.' ('_' and '+' are reserved).
+## Killswitch: the gateway does not read this file. agent-switch adds the mcpAuthorization rules (which tools
+## may be called, from config/agent-switch/toolsets.yaml and the admin's grants) and a tool catalog listener on
+## port 3001, and writes the result to the volume agent-gateway-config (/generated/agentgateway.yaml).
+## Changes here reach the gateway within seconds after the file is updated on the host.
+config:
+  ## admin UI and API; traefik publishes it on the internal hostname for the LAN only
+  adminAddr: 0.0.0.0:15000
+binds:
+  - port: 3000
+    listeners:
+      - routes:
+          - name: mcp
+            matches:
+              - path:
+                  exact: /mcp
+            policies:
+              ## clients send `Authorization: Bearer <MCP_GATEWAY_API_KEY>`; the gateway only knows its SHA-256
+              apiKey:
+                mode: strict
+                keys:
+                  - keyHash: "sha256:${MCP_GATEWAY_API_KEY_SHA256}"
+                location:
+                  header:
+                    name: Authorization
+                    prefix: "Bearer "
+            backends:
+              - mcp:
+                  prefixMode: always
+                  ## one unreachable target must not break the whole endpoint
+                  failureMode: failOpen
+                  targets:
+                    ## --- this stack (bridge network) ---
+                    - name: proxmox
+                      mcp:
+                        host: http://proxmox-mcp:8000/mcp
+                    - name: k3s
+                      mcp:
+                        host: http://kubernetes-mcp:8080/mcp
+                    - name: homeassistant
+                      mcp:
+                        host: http://home-assistant-mcp:8000/mcp
+                    - name: pbs
+                      mcp:
+                        host: http://pbs-mcp:3100/mcp
+                    - name: hashicorp-vault
+                      mcp:
+                        host: http://vault-mcp:8000/mcp
+                    ## own code: SSH to the devices behind the killswitch (agent-switch)
+                    - name: ssh
+                      mcp:
+                        host: http://ssh-mcp:8000/mcp
+
+                    ## --- remote MCP servers (through a reverse proxy) ---
+                    ## central logs, read-only (VictoriaLogs MCP server)
+                    - name: logs
+                      mcp:
+                        host: https://logs-mcp.example.lan/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            file: /run/secrets/gateway_logging_token
+
+
+### EOF

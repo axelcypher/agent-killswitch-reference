@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent-Rechte · angemeldet</title>
+<meta name="color-scheme" content="dark">
+<link rel="stylesheet" href="/static/style.css?v={{ asset_v }}">
+</head>
+{# popup of the Homepage tile reached only after the authentik login, no 30 s reload like base.html #}
+<body class="page">
+<div class="tile" style="max-width:28rem;margin:3rem auto">
+  <h1>Angemeldet als {{ user }}</h1>
+  <p class="sub">Die Kachel auf der Homepage lädt neu, dieses Fenster schließt sich.</p>
+  <p><a class="btn" href="/">agent-switch öffnen ›</a> <a class="btn" href="{{ HOMEPAGE_ORIGIN }}">zur Homepage ›</a></p>
+</div>
+<script>
+if (window.opener) {
+  window.opener.postMessage({ agentSwitchLogin: true }, {{ HOMEPAGE_ORIGIN|tojson }});
+  setTimeout(function () { window.close(); }, 300);
+}
+</script>
+</body>
+</html>

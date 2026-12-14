@@ -1,0 +1,301 @@
+---
+## Excerpt of the docker compose stack: only the gateway, one example backend (Proxmox) and the killswitch parts.
+## Reference only, not runnable as is: secrets come as files from a Vault agent, hostnames are placeholders.
+x-proxmox-secrets-file: &proxmox-secrets-file
+  - ${SECRETS_ROOT:-/etc/secrets}/mcp-server/proxmox
+x-gateway-secrets-file: &gateway-secrets-file
+  - ${SECRETS_ROOT:-/etc/secrets}/mcp-server/gateway
+x-agent-switch-secrets-file: &agent-switch-secrets-file
+  - ${SECRETS_ROOT:-/etc/secrets}/mcp-server/agent-switch
+
+secrets:
+  ## killswitch: AppRoles ssh-mcp and agent-switch, k3s CA for the write kubeconfig
+  ssh_mcp_role_id:
+    file: ${SECRETS_ROOT:-/etc/secrets}/mcp-server/files/ssh_mcp_role_id
+  ssh_mcp_secret_id:
+    file: ${SECRETS_ROOT:-/etc/secrets}/mcp-server/files/ssh_mcp_secret_id
+  agent_switch_role_id:
+    file: ${SECRETS_ROOT:-/etc/secrets}/mcp-server/files/agent_switch_role_id
+  agent_switch_secret_id:
+    file: ${SECRETS_ROOT:-/etc/secrets}/mcp-server/files/agent_switch_secret_id
+  agent_switch_k3s_ca:
+    file: ${SECRETS_ROOT:-/etc/secrets}/mcp-server/files/agent_switch_k3s_ca
+
+## default container settings
+x-defaults: &defaults
+  init: true
+  restart: unless-stopped
+  networks:
+    - bridge
+    - proxy
+
+## backends reachable only through the gateway (no traefik route)
+x-internal-defaults: &internal-defaults
+  init: true
+  restart: unless-stopped
+  dns:
+    - 192.0.2.1
+  networks:
+    - bridge
+
+## default traefik configuration
+x-traefik-defaults: &traefik-defaults
+  traefik.enable: true
+  traefik.docker.network: proxy
+x-label-defaults: &label-defaults
+  example.managed.by: compose
+
+## network definition
+networks:
+  proxy:
+    name: proxy
+    external: true
+  bridge:
+    driver: bridge
+
+## volume definition
+volumes:
+  ## killswitch (agent-switch). Docker fills a new volume from the image of the first container that mounts it,
+  ## so agent-switch (started first, depends_on) creates them with owner 10101. Its own state (grants, tool
+  ## settings, catalog, protocol) is a bind mount under DATA_ROOT, see the service.
+  ## generated gateway config (agent-switch writes, mcp-gateway reads)
+  agent-gateway-config:
+  ## grants.json and the root certificate (agent-switch writes; ssh-mcp and vault-mcp read)
+  agent-grants:
+  ## public key and pinned host keys of ssh-mcp (ssh-mcp writes; agent-switch reads it and resets pins)
+  ssh-mcp-data:
+  ## kubeconfig of kubernetes-mcp (agent-switch writes, kubernetes-mcp reads): read access, while k3s is
+  ## switched to write the short-lived token of kube-system/mcp-editor
+  k3s-kubeconfig:
+
+### ----------------------------------------------- ###
+### definition of services ######################## ###
+### ----------------------------------------------- ###
+services:
+  ## MCP GATEWAY: one endpoint that multiplexes all mcp servers below (and remote ones)
+  mcp-gateway:
+    image: cr.agentgateway.dev/agentgateway:${MCP_GATEWAY_IMAGE_VERSION:-v1.7.0}
+    container_name: mcp-gateway
+    <<: *defaults
+
+    # the image is distroless (no shell, no curl), so no container healthcheck
+    init: false
+    # killswitch: agent-switch renders config/agentgateway.yaml plus the mcpAuthorization rules into this
+    # file and rewrites it on every grant; agentgateway reloads it on its own
+    command: ["-f", "/generated/agentgateway.yaml"]
+
+    dns:
+      - 192.0.2.1
+
+    env_file: *gateway-secrets-file
+    group_add: ["10101"]
+    depends_on:
+      ## the generated config must exist before the gateway starts
+      agent-switch:
+        condition: service_healthy
+        restart: false
+      proxmox-mcp: &gateway-backend
+        condition: service_started
+        restart: true
+        required: false
+      ssh-mcp: *gateway-backend
+
+    # the generated config (folder, agent-switch replaces the file atomically)
+    volumes:
+      - agent-gateway-config:/generated:ro
+
+    labels:
+      <<: [ *traefik-defaults, *label-defaults ]
+      ## documents the coupling above
+      example.restart-with-backends: "true"
+
+      traefik.http.routers.mcp-gateway.rule: Host(`${MCP_GATEWAY_URL:?}`) || Host(`${MCP_GATEWAY_PUBLIC_URL:?}`)
+      traefik.http.routers.mcp-gateway.entrypoints: https
+      traefik.http.routers.mcp-gateway.tls: true
+      traefik.http.routers.mcp-gateway.tls.certresolver: dns-cloudflare
+      traefik.http.routers.mcp-gateway.middlewares: mcp-gateway-ratelimit
+      traefik.http.routers.mcp-gateway.service: mcp-gateway
+      traefik.http.services.mcp-gateway.loadbalancer.server.port: 3000
+      traefik.http.middlewares.mcp-gateway-ratelimit.ratelimit.average: 30
+      traefik.http.middlewares.mcp-gateway-ratelimit.ratelimit.burst: 60
+
+      ## admin UI (/ui, /api, /config_dump, ...): internal hostname only, LAN subnet only, no login
+      traefik.http.routers.mcp-gateway-ui.rule: Host(`${MCP_GATEWAY_URL:?}`) && !PathPrefix(`/mcp`)
+      traefik.http.routers.mcp-gateway-ui.priority: 100
+      traefik.http.routers.mcp-gateway-ui.entrypoints: https
+      traefik.http.routers.mcp-gateway-ui.tls: true
+      traefik.http.routers.mcp-gateway-ui.tls.certresolver: dns-cloudflare
+      traefik.http.routers.mcp-gateway-ui.middlewares: mcp-gateway-ui-proxy,mcp-gateway-ui-lan
+      traefik.http.routers.mcp-gateway-ui.service: mcp-gateway-ui
+      traefik.http.services.mcp-gateway-ui.loadbalancer.server.port: 15000
+      ## requests arrive through the OPNsense Caddy proxy: only accept those (no spoofed X-Forwarded-For) ...
+      traefik.http.middlewares.mcp-gateway-ui-proxy.ipallowlist.sourcerange: ${MCP_GATEWAY_UI_PROXY_IP:-192.0.2.1/32}
+      ## ... and check the client address Caddy appended to X-Forwarded-For
+      traefik.http.middlewares.mcp-gateway-ui-lan.ipallowlist.sourcerange: ${MCP_GATEWAY_UI_ALLOWED_RANGE:-192.0.2.0/24}
+      traefik.http.middlewares.mcp-gateway-ui-lan.ipallowlist.ipstrategy.depth: 1
+
+      ## ha-admin health for Gatus (no API key, answers only ok/error): internal hostname, one path, to the gateway
+      traefik.http.routers.mcp-gateway-health.rule: Host(`${MCP_GATEWAY_URL:?}`) && Path(`/healthz/ha-admin`)
+      traefik.http.routers.mcp-gateway-health.priority: 200
+      traefik.http.routers.mcp-gateway-health.entrypoints: https
+      traefik.http.routers.mcp-gateway-health.tls: true
+      traefik.http.routers.mcp-gateway-health.tls.certresolver: dns-cloudflare
+      traefik.http.routers.mcp-gateway-health.middlewares: mcp-gateway-ratelimit
+      traefik.http.routers.mcp-gateway-health.service: mcp-gateway
+
+  ## PROXMOX VE mcp server (internal, rights = PVEAdmin token)
+  proxmox-mcp:
+    image: ghcr.io/rekklesna/proxmoxmcp-plus:${PROXMOX_MCP_IMAGE_VERSION:-v0.6.8}
+    container_name: proxmox-mcp
+    <<: *internal-defaults
+
+    env_file: *proxmox-secrets-file
+    group_add: ["10101"]
+    secrets: [proxmox_config]
+    environment:
+      ## Proxmox host, token user and token secret (files/proxmox_config.json.ctmpl)
+      PROXMOX_MCP_CONFIG: /run/secrets/proxmox_config
+      PROXMOX_MCP_MODE: mcp-http
+      MCP_TRANSPORT: STREAMABLE_HTTP
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "8000"
+      # only the gateway reaches this container (private bridge network)
+      MCP_ALLOW_UNAUTHENTICATED_HTTP: "true"
+      MCP_DNS_REBINDING_PROTECTION: "true"
+      # host header sent by the gateway; `proxmox-mcp:*` alone answered 421 Misdirected Request
+      MCP_ALLOWED_HOSTS: proxmox-mcp,proxmox-mcp:8000,proxmox-mcp:*
+
+    labels:
+      <<: *label-defaults
+
+  ## AGENT-SWITCH: killswitch for agent write access (own code, src/agent-switch). The admin switches every toolset and device here (web UI
+  ## behind authentik, Homepage tile); it renders the gateway config with the mcpAuthorization rules, signs the
+  ## root certificates for ssh-mcp and fetches the k3s write token. Agents can not reach it (no gateway target).
+  ## prepares the bind mount of agent-switch (runs as 10101), then exits
+  agent-switch-init:
+    image: busybox:${BUSYBOX_IMAGE_VERSION:?}
+    network_mode: none
+    container_name: agent-switch-init
+    restart: 'no'
+    command: ['sh', '-c', 'mkdir -p /persistent/agent-switch && chown 10101:10101 /persistent/agent-switch && chmod 0750 /persistent/agent-switch']
+    volumes:
+      - ${DATA_ROOT:-/data/persistent}/mcp-server:/persistent
+    labels:
+      <<: *label-defaults
+
+  agent-switch:
+    build:
+      context: ./src/agent-switch
+
+    image: agent-switch:${AGENT_SWITCH_IMAGE_VERSION:-0.2.1}
+    container_name: agent-switch
+    <<: *defaults
+
+    user: "10101:10101"
+    dns:
+      - 192.0.2.1
+
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      start_period: 10s
+      retries: 3
+
+    env_file: *agent-switch-secrets-file
+    secrets: [agent_switch_role_id, agent_switch_secret_id, agent_switch_k3s_ca, kubeconfig]
+    environment:
+      AS_ROLE_ID_FILE: /run/secrets/agent_switch_role_id
+      AS_SECRET_ID_FILE: /run/secrets/agent_switch_secret_id
+      AS_K3S_CA_FILE: /run/secrets/agent_switch_k3s_ca
+      VAULT_ADDR: ${VAULT_ADDR:?}
+      ## only these authentik users may switch (the authentik binding allows only the admin as well)
+      AS_USERS: ${AGENT_SWITCH_USERS:-admin}
+      ## requests must come from this container (Traefik delivers them after the authentik check)
+      AS_TRUSTED_PROXY: ${AGENT_SWITCH_TRUSTED_PROXY:-traefik}
+      AS_PUBLIC_URL: https://${AGENT_SWITCH_URL:?}
+      AS_HOMEPAGE_ORIGIN: ${AGENT_SWITCH_HOMEPAGE_ORIGIN:?}
+      AS_BACKGROUND_URL: ${AGENT_SWITCH_BACKGROUND_URL:?}
+      AS_CATALOG_URL: http://mcp-gateway:3001/mcp
+      ## read-only kubeconfig (vaultagent) that agent-switch copies for kubernetes-mcp while k3s is not on write
+      AS_READ_KUBECONFIG: /run/secrets/kubeconfig
+      AS_KUBECONFIG: /k3s/kubeconfig
+
+    depends_on:
+      agent-switch-init:
+        condition: service_completed_successfully
+
+    volumes:
+      - ./config:/config:ro
+      ## SQLite plus a daily snapshot in backups/ (7 kept); inside DATA_ROOT for the restic host backup
+      - ${DATA_ROOT:-/data/persistent}/mcp-server/agent-switch:/data
+      - agent-gateway-config:/generated
+      - agent-grants:/grants
+      - ssh-mcp-data:/ssh-mcp
+      - k3s-kubeconfig:/k3s
+
+    labels:
+      <<: [ *traefik-defaults, *label-defaults ]
+      ## UI and tile (iframe on the Homepage): authentik proxy provider "[I] agent-switch", the admin only
+      traefik.http.routers.agent-switch.rule: Host(`${AGENT_SWITCH_URL:?}`)
+      traefik.http.routers.agent-switch.entrypoints: https
+      traefik.http.routers.agent-switch.tls: true
+      traefik.http.routers.agent-switch.tls.certresolver: dns-cloudflare
+      traefik.http.routers.agent-switch.middlewares: authentik@file
+      traefik.http.routers.agent-switch.service: agent-switch
+      traefik.http.routers.agent-switch-outpost.rule: Host(`${AGENT_SWITCH_URL:?}`) && PathPrefix(`/outpost.goauthentik.io/`)
+      traefik.http.routers.agent-switch-outpost.entrypoints: https
+      traefik.http.routers.agent-switch-outpost.tls: true
+      traefik.http.routers.agent-switch-outpost.tls.certresolver: dns-cloudflare
+      traefik.http.routers.agent-switch-outpost.service: authentik-outpost@file
+      ## status for the collapsed Homepage tile (no login, read only, no secrets)
+      traefik.http.routers.agent-switch-status.rule: Host(`${AGENT_SWITCH_URL:?}`) && Path(`/api/status`)
+      traefik.http.routers.agent-switch-status.priority: 200
+      traefik.http.routers.agent-switch-status.entrypoints: https
+      traefik.http.routers.agent-switch-status.tls: true
+      traefik.http.routers.agent-switch-status.tls.certresolver: dns-cloudflare
+      traefik.http.routers.agent-switch-status.service: agent-switch
+      traefik.http.services.agent-switch.loadbalancer.server.port: 8080
+
+  ## SSH mcp server (killswitch, own code, src/ssh-mcp): SSH to the devices in config/agent-switch/devices.json.
+  ## Read as user agent (certificate agent-ro, signed by its own AppRole), root as agent-admin only with the
+  ## root certificate agent-switch signs for the devices the admin switched to root. Needs firewall rules
+  ## from the Docker host to every device on TCP 22.
+  ssh-mcp:
+    build:
+      context: ./src/ssh-mcp
+
+    image: ssh-mcp:${SSH_MCP_IMAGE_VERSION:-0.1.3}
+    container_name: ssh-mcp
+    <<: *internal-defaults
+
+    user: "10101:10101"
+
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 10s
+      retries: 3
+
+    depends_on:
+      agent-switch:
+        condition: service_healthy
+        restart: false
+
+    env_file: *agent-switch-secrets-file
+    secrets: [ssh_mcp_role_id, ssh_mcp_secret_id]
+    environment:
+      SSH_MCP_ROLE_ID_FILE: /run/secrets/ssh_mcp_role_id
+      SSH_MCP_SECRET_ID_FILE: /run/secrets/ssh_mcp_secret_id
+      VAULT_ADDR: ${VAULT_ADDR:?}
+
+    volumes:
+      - ./config/agent-switch:/config/agent-switch:ro
+      - agent-grants:/grants:ro
+      - ssh-mcp-data:/data
+
+    labels:
+      <<: *label-defaults
+
+### EOF

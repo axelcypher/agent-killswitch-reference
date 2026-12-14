@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "_macros.html" import toolset_row, device_row, durations, grants_pill with context %}
+{% block body %}
+<div class="tile">
+  <div class="top" style="margin-bottom:8px">
+    <span class="sub">{{ user }} · {{ snap.now|local }}</span><span class="sp"></span>{{ grants_pill(snap) }}
+  </div>
+  {% if errors %}<div class="err">{% for k, v in errors.items() %}<div><b>{{ k }}</b>: {{ v }}</div>{% endfor %}</div>{% endif %}
+  <div class="grid2">
+    <div>
+      <h2>Infrastructure (MCP) · off · read · write</h2>
+      {% for t in snap.toolsets if t.target != 'ssh' %}{{ toolset_row(t, '/kachel') }}{% endfor %}
+      <h2>always writable</h2>
+      <div class="chips">{% for a in snap.always %}<span class="pill b mono">{{ a }}_</span>{% endfor %}{% for a in snap.readonly %}<span class="pill mono">{{ a }}_ (read only)</span>{% endfor %}</div>
+    </div>
+    <div>
+      <h2>Devices (ssh-mcp) · off · read · root</h2>
+      {% for t in snap.toolsets if t.target == 'ssh' %}{{ toolset_row(t, '/kachel') }}{% endfor %}
+      {% for d in snap.devices %}{{ device_row(d, '/kachel') }}{% endfor %}
+    </div>
+  </div>
+  <div class="foot">
+    <span class="sub">Duration</span>{{ durations(snap) }}<span class="sp"></span>
+    <a class="btn" href="/" target="_blank" rel="noopener">Open agent-switch ›</a>
+    <form method="post" action="/set/all-read?back=/kachel"><button class="btn red">Everything to read</button></form>
+  </div>
+</div>
+{% endblock %}
+{% block script %}
+// tell the Homepage how tall the tile is (custom.js sizes the iframe)
+function report() { parent.postMessage({ agentSwitchHeight: document.documentElement.scrollHeight }, {{ HOMEPAGE_ORIGIN|tojson }}); }
+window.addEventListener('load', report); new ResizeObserver(report).observe(document.body);
+{% endblock %}

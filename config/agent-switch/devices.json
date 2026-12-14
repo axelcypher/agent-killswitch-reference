@@ -1,0 +1,18 @@
+{
+  "_comment": [
+    "Example devices reachable through ssh-mcp (agent-switch, killswitch). Read by agent-switch and ssh-mcp.",
+    "Every device needs the users agent (read) and agent-admin (root) set up with SSH certificates signed by",
+    "the Vault SSH engine (roles agent-ro and agent-root, principals root@<name>).",
+    "os: linux (users agent / agent-admin, sudo) or windows (users agent / agent-admin, PowerShell).",
+    "default: mode after the first start and after every grant ends (off or read)."
+  ],
+  "devices": [
+    { "name": "docker-01", "address": "192.0.2.10", "os": "linux", "group": "Docker", "default": "read" },
+    { "name": "k3s-node-01", "address": "192.0.2.20", "os": "linux", "group": "k3s", "default": "read" },
+    { "name": "pve-01", "address": "192.0.2.30", "os": "linux", "group": "Proxmox", "default": "read" },
+    { "name": "pve-02", "address": "192.0.2.31", "os": "linux", "group": "Proxmox", "default": "read" },
+    { "name": "pbs-01", "address": "192.0.2.40", "os": "linux", "group": "Proxmox", "default": "read" },
+    { "name": "win-pc-01", "address": "192.0.2.50", "os": "windows", "group": "Windows", "default": "off",
+      "note": "example: a device that is off unless switched on" }
+  ]
+}

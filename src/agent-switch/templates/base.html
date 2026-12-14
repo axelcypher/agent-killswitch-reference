@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="de"{% if frame %} class="frame"{% endif %}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Agent-Rechte{% endblock %}</title>
+<meta name="color-scheme" content="dark">
+<link rel="stylesheet" href="/static/style.css?v={{ asset_v }}">
+</head>
+<body class="{% if frame %}frame{% else %}page{% endif %}">
+{% if bg %}<div class="bg" style="background-image:url('{{ bg }}')"></div><div class="bg-blur"></div>{% endif %}
+{% block body %}{% endblock %}
+<script>
+// global duration for new grants (radio buttons name=dur), copied into each switch form on submit
+document.querySelectorAll('form[data-dur]').forEach(function (f) {
+  f.addEventListener('submit', function () {
+    var d = document.querySelector('input[name=dur]:checked');
+    if (d && f.minutes) { f.minutes.value = d.value; }
+  });
+});
+{% if not no_reload %}
+// reload every 30 s unless a select is open (not on the grant page: it must show what the admin read)
+setTimeout(function () { if (!document.querySelector('select:focus')) { location.reload(); } }, 30000);
+{% endif %}
+{% if frame %}
+// the page loaded behind the authentik login: the Homepage tile hides its "Sign in" overlay (custom.js)
+parent.postMessage({ agentSwitchReady: true }, {{ HOMEPAGE_ORIGIN|tojson }});
+{% endif %}
+{% block script %}{% endblock %}
+</script>
+</body>
+</html>

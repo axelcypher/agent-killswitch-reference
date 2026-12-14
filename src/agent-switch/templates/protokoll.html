@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Protokoll · Agent-Rechte{% endblock %}
+{% block body %}
+<div class="top"><h1><a href="/">🛡</a> Protokoll</h1><span class="sub">letzte 500 Änderungen (UTC); jede Zeile steht auch in den zentralen Logs (app agent-switch)</span>
+  <nav><a href="/">Übersicht</a><a href="/protokoll">Protokoll</a></nav></div>
+<div class="tile"><table class="events"><tbody>
+{% for e in events %}<tr><td class="mono">{{ e.at|when }}</td><td>{{ e.user }}</td><td>{{ e.action }}</td><td class="mono">{{ e.subject }}</td><td class="desc">{{ e.detail|localtext }}</td></tr>
+{% else %}<tr><td class="sub">noch nichts</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}
