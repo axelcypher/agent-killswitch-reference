@@ -12,7 +12,8 @@ bestätigen zu lassen, gilt hier:
 
 - **Standard ist lesen.** Der Agent darf jederzeit alles ansehen, aber nichts ändern.
 - **Der Admin gibt Schreiben zeitlich begrenzt frei** (30 min, 2 h, 8 h, 12 h), je Bereich („Toolset“, z. B.
-  nur Proxmox) oder je Gerät (root per SSH, höchstens 8 h). Danach fällt alles von selbst auf lesen zurück.
+  nur Proxmox) oder je Gerät (root per SSH, höchstens 8 h). Danach fällt alles von selbst auf
+  seinen Grundzustand zurück: lesen, bei einzelnen Geräten aus.
 - **Der Agent kann sich nichts selbst freigeben.** Der Schalter ist eine eigene Weboberfläche hinter einem
   Login, die der Agent nicht erreicht. Er darf nur einen Link schicken („bitte Proxmox 30 min schreiben, weil …“),
   freigeben muss der Admin selbst per Knopf.
@@ -47,4 +48,4 @@ für SSH stellt es ein root-Zertifikat aus.
 - Tests: in `src/agent-switch` bzw. `src/ssh-mcp` `pip install -r requirements.txt -r requirements-dev.txt` und `pytest`.
   Details stehen in den READMEs der beiden Ordner (englisch).
 
-Stand: Dezember 2026 (agent-switch 0.2.1, ssh-mcp 0.1.3). Keine Pflege, keine Releases.
+Stand: Dezember 2026 (agent-switch 0.2.2, ssh-mcp 0.1.3). Keine Pflege, keine Releases.
