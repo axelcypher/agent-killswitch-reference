@@ -134,6 +134,8 @@ CREATE TABLE IF NOT EXISTS catalog (target TEXT NOT NULL, name TEXT NOT NULL, de
 CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, user TEXT,
     action TEXT NOT NULL, subject TEXT, detail TEXT);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+-- up to 0.2.1 every device was left on read when its root grant ended; without a row its default counts
+DELETE FROM devices WHERE set_by='agent-switch';
 """
 
 
@@ -341,8 +343,7 @@ class Switch:
                 changed = True
         for r in self.store.q("SELECT * FROM devices WHERE mode='root'"):
             if parse(r["until"]) and parse(r["until"]) <= now:
-                self.store.x("UPDATE devices SET mode='read', until=NULL, set_by='agent-switch', set_at=? WHERE name=?",
-                             iso(now), r["name"])
+                self.store.x("DELETE FROM devices WHERE name=?", r["name"])  # its default counts again
                 self.store.event("agent-switch", "abgelaufen", r["name"], "root beendet")
                 changed = True
         return changed
@@ -354,7 +355,7 @@ class Switch:
             if self.toolset(target, cfg).mode == "write":
                 self.store.x("UPDATE toolsets SET mode='read', until=NULL, set_by=?, set_at=? WHERE target=?",
                              user, now, target)
-        self.store.x("UPDATE devices SET mode='read', until=NULL, set_by=?, set_at=? WHERE mode='root'", user, now)
+        self.store.x("DELETE FROM devices WHERE mode='root'")  # their default counts again
         self.store.event(user, "alles auf lesen", "", "")
 
     # --- derived ---
@@ -394,7 +395,7 @@ class Switch:
         for d in self.devices():
             g = self.device(d["name"])
             if g.mode == "root" and (not g.until or g.until <= now):
-                g = Grant("read")
+                g = Grant(d.get("default", "read"))
             devices.append({**d, "mode": g.mode, "until": g.until, "set_by": g.set_by,
                             "pinned": d["name"] in pins})
         return {"now": now, "toolsets": toolsets, "devices": devices,
@@ -508,7 +509,7 @@ class Switch:
         for d in self.devices():
             g = self.device(d["name"])
             if g.mode == "root" and (not g.until or g.until <= now):
-                g = Grant("read")
+                g = Grant(d.get("default", "read"))
             devices[d["name"]] = {"mode": g.mode, "until": iso(g.until)}
         return {"toolsets": toolsets, "devices": devices}
 

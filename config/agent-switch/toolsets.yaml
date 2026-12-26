@@ -58,7 +58,8 @@ tile_hidden:
 
 read_patterns:
   - '^(get|list|find|search|read|show|describe|query|check|test|compare|discover|count|lookup|whoami|docs|preview|analyze)(_|$)'
-  - '_(get|list|info|status|stats|statistics|summary|health|log|logs|top|history|index|details|usage|version|config|settings|evidence|diagnostics|time|ip|ip_addresses)$'
+  # by the last word, but never with a word before it that changes something: update_firewall_settings, restore_config
+  - '^(?!(.*_)?(add|apply|backup|clear|create|delete|disable|enable|import|remove|rename|reset|restart|restore|run|set|start|stop|toggle|trigger|update|write)_).*_(get|list|info|status|stats|statistics|summary|health|log|logs|top|history|index|details|usage|version|config|settings|evidence|diagnostics|time|ip|ip_addresses)$'
   - '^(pods_log|nodes_log|events_list|namespaces_list|projects_list|api_resources_list|nodes_top|pods_top)$'
 
 classes:
@@ -75,6 +76,7 @@ classes:
     cli_show_routing: lesen
     test_connection: lesen
     configure: ausfuehren             # points the server at another host and API key
+    interface_get_config: schreiben   # get_interfaces shows the same
   k3s:
     pods_exec: ausfuehren
     pods_run: schreiben
