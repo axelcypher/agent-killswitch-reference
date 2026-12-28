@@ -48,4 +48,4 @@ für SSH stellt es ein root-Zertifikat aus.
 - Tests: in `src/agent-switch` bzw. `src/ssh-mcp` `pip install -r requirements.txt -r requirements-dev.txt` und `pytest`.
   Details stehen in den READMEs der beiden Ordner (englisch).
 
-Stand: Dezember 2026 (agent-switch 0.2.2, ssh-mcp 0.1.3). Keine Pflege, keine Releases.
+Stand: Dezember 2026 (agent-switch 0.2.3, ssh-mcp 0.1.4). Keine Pflege, keine Releases.
