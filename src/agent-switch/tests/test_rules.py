@@ -71,6 +71,14 @@ def test_command_tool_runs_only_with_write_or_when_set_to_always(box):
     assert not box.may(RUN)
 
 
+def test_reading_tool_set_to_bei_schreiben_needs_a_grant(box):
+    """README: a tool setting overrides the class; the page offers "bei schreiben" beside "immer (auch bei lesen)"."""
+    box.switch.set_override("proxmox", "get_nodes", "bei-schreiben", "alice")
+    assert not box.may(READ)
+    box.switch.set_toolset("proxmox", "write", 30, "alice")
+    assert box.may(READ)
+
+
 def test_page_shows_what_the_gateway_decides(box):
     """The dot on /toolset/<target> (allowed_now) against the rules, for every class, setting and mode."""
     allowed_now = box.load("app").allowed_now

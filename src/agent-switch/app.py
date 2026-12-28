@@ -229,7 +229,7 @@ def allowed_now(mode, cls, ov):
         return True
     if mode == "off" or ov == "gesperrt":
         return False
-    if ov == "immer" or cls in ("lesen", "immer"):
+    if ov == "immer" or (cls in ("lesen", "immer") and ov != "bei-schreiben"):
         return True
     if mode == "write":
         if cls == "ausfuehren":
