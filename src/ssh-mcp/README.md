@@ -36,6 +36,8 @@ do (PowerShell has no console there).
 - Root certificates come from agent-switch (`/grants/ssh/root-cert.pub`) for
   exactly the devices on root. ssh-mcp uses one only if it is for its key, valid
   now and names `root@<device>`.
+- When a root grant has ended, the device's default from `devices.json` counts,
+  even if agent-switch has not rewritten `grants.json` yet.
 - Without `grants.json` ssh-mcp uses the defaults from `devices.json` and never
   root.
 - Host keys are pinned on first contact (`/data/known_hosts.json`); a changed
@@ -44,8 +46,8 @@ do (PowerShell has no console there).
 - Every call is one JSON line in the container log (`{"level": "info", "msg":
   "exec agent@docker-01: uptime → exit 0 (312 ms)", "audit": "exec", ...}`:
   device, user, command, exit status; never file contents), so it lands in the
-  central logs with level `info` (a timeout `warn`), the readable `msg` as
-  `_msg` and the fields under `details.*` (`details.audit:exec`,
+  central logs with level `info` (a timeout or a refused call `warn`, with the
+  reason in `error`), the readable `msg` as `_msg` and the fields under `details.*` (`details.audit:exec`,
   `details.host:=docker-01`). Until 0.1.2 the line had no `level` and `msg`
   and showed as level `unknown` with the raw JSON as message.
 

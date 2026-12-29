@@ -436,7 +436,7 @@ class Switch:
                 if ov == "gesperrt":
                     blocked.append(name)
                     continue
-                if ov == "immer" or cls in ("lesen", "immer"):
+                if ov == "immer" or (cls in ("lesen", "immer") and ov != "bei-schreiben"):
                     read_names.append(name)
                 if cls == "root":
                     root_names.append(name)
@@ -450,7 +450,7 @@ class Switch:
                     if name not in blocked:
                         blocked.append(name)
                     continue
-                if cls in ("lesen", "immer") and name not in read_names:
+                if cls in ("lesen", "immer") and ov != "bei-schreiben" and name not in read_names:
                     read_names.append(name)
                 if cls == "root" and name not in root_names:
                     root_names.append(name)

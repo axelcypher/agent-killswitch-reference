@@ -9,7 +9,8 @@ What runs where is decided by agent-switch, never by this server or the agent:
 - grants.json (written by agent-switch) says per device: off, read or root until a time. Devices that are
   off are refused here; root on a device needs both the grant and a certificate for root@<device>.
 - Host keys are pinned on first contact (known_hosts in the data volume); a changed key is refused.
-- Every call is logged as one JSON line (device, user, command, exit status), never file contents.
+- Every call is logged as one JSON line (device, user, command, exit status; a refused call with
+  the reason), never file contents.
 """
 import asyncio
 import base64
@@ -17,6 +18,7 @@ import json
 import logging
 import math
 import os
+import re
 import shlex
 import threading
 import time
@@ -77,6 +79,8 @@ def audit_text(event, f):
             end = f"exit {f.get('exit')}" + (f" ({f['ms']} ms)" if f.get("ms") is not None else "")
         return f"exec {who}: {one_line(f.get('command', ''))} → {end}"
     if event in ("read_file", "write_file"):
+        if f.get("error"):
+            return f"{event} {who}: {f.get('path')} → {f['error']}"
         size = f"{f.get('bytes')} bytes" + (f", exit {f['exit']}" if f.get("exit") is not None else "")
         return f"{event} {who}: {f.get('path')} ({size})"
     if event == "host-key-pinned":
@@ -137,7 +141,7 @@ def device_mode(name, devices=None, grants=None):
     if mode == "root":
         if until and until > now():
             return "root", until
-        mode = "read"
+        mode = devices[name].get("default", "read")
     return (mode if mode in ("off", "read") else "off"), None
 
 
@@ -232,6 +236,10 @@ class Refused(Exception):
     """A call the killswitch does not allow; the message tells the agent why."""
 
 
+class TimedOut(Refused):
+    """A command that ran too long; run() has already written its audit line."""
+
+
 def decode(data, windows=False):
     """Command output as text. asyncssh decodes strictly as UTF-8 and drops the rest of the channel
     (output and exit status) at the first byte that is not UTF-8, so output arrives as bytes and is
@@ -318,7 +326,7 @@ async def run(device, command, root, timeout, stdin=None):
                                                  encoding=None), timeout)
     except asyncio.TimeoutError:
         audit("exec", level="warn", host=device, user=user, command=command, exit=None, error="timeout")
-        raise Refused(f"command did not finish within {timeout} s")
+        raise TimedOut(f"command did not finish within {timeout} s")
     finally:
         conn.close()
     audit("exec", host=device, user=user, command=command, exit=result.exit_status,
@@ -328,10 +336,14 @@ async def run(device, command, root, timeout, stdin=None):
             "stdout": clip(decode(result.stdout, windows)), "stderr": clip(decode(result.stderr, windows))}
 
 
-async def guarded(coro):
+async def guarded(coro, event, host, user, **fields):
+    """Result of a tool call or {"error": ...}; a refused call gets its audit line here."""
     try:
         return await coro
+    except TimedOut as e:
+        return {"error": str(e)}
     except Refused as e:
+        audit(event, level="warn", host=host, user=user, **fields, error=str(e))
         return {"error": str(e)}
     except ValueError as e:
         return {"error": str(e)}
@@ -389,7 +401,7 @@ async def exec(host: str, command: str, timeout: int = 60) -> dict:  # noqa: A00
     host: device name from hosts. Linux: sh, Windows: PowerShell. timeout in seconds (max 600).
     Returns exit_status, stdout and stderr (each cut at 64 KB).
     """
-    return await guarded(run(host, command, root=False, timeout=timeout))
+    return await guarded(run(host, command, root=False, timeout=timeout), "exec", host, READ_USER, command=command)
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
@@ -405,7 +417,7 @@ async def read_file(host: str, path: str, max_bytes: int = 262144) -> dict:
             conn.close()
         audit("read_file", host=host, user=user, path=path, bytes=len(data))
         return {"host": host, "path": path, "content": data.decode("utf-8", errors="replace")}
-    return await guarded(go())
+    return await guarded(go(), "read_file", host, READ_USER, path=path)
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=True))
@@ -414,7 +426,7 @@ async def exec_root(host: str, command: str, timeout: int = 120) -> dict:
 
     Only on devices the admin switched to root in agent-switch, until the grant ends. timeout max 600 s.
     """
-    return await guarded(run(host, command, root=True, timeout=timeout))
+    return await guarded(run(host, command, root=True, timeout=timeout), "exec", host, ROOT_USER, command=command)
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True))
@@ -435,15 +447,16 @@ async def write_file(host: str, path: str, content: str, mode: str = "") -> dict
                 conn.close()
             audit("write_file", host=host, user=user, path=path, bytes=len(content))
             return {"host": host, "path": path, "written": len(content)}
-        cmd = "cat > " + shlex.quote(path)
+        # without content asyncssh never ends the input, cat would wait for it until the timeout
+        cmd = ("cat > " if content else ": > ") + shlex.quote(path)
         if mode:
-            if not mode.isdigit() or len(mode) > 4:
+            if not re.fullmatch("[0-7]{1,4}", mode):
                 return {"error": "mode must be octal digits, e.g. 0644"}
             cmd += " && chmod " + mode + " " + shlex.quote(path)
         result = await run(host, cmd, root=True, timeout=60, stdin=content)
         audit("write_file", host=host, user=ROOT_USER, path=path, bytes=len(content), exit=result["exit_status"])
         return {"host": host, "path": path, "exit_status": result["exit_status"], "stderr": result["stderr"]}
-    return await guarded(go())
+    return await guarded(go(), "write_file", host, ROOT_USER, path=path)
 
 
 if __name__ == "__main__":

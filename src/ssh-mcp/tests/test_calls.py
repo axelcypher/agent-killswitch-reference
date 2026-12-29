@@ -132,6 +132,20 @@ def test_root_ends_on_time_even_if_nobody_rewrites_the_grants(ssh):
     assert ssh.host_a.logins == []
 
 
+def test_ended_root_grant_leaves_a_device_that_is_off_closed(ssh):
+    """devices.json: "default: mode after the first start and after every grant ends (off or read)"."""
+    ssh.grant({"host-a": "root"}, minutes=-1)
+
+    async def test():
+        path = ssh.dir / "devices.json"
+        devices = json.loads(path.read_text())
+        devices["devices"][0]["default"] = "off"
+        path.write_text(json.dumps(devices))
+        assert "switched off" in (await ssh.srv.exec("host-a", "id")).get("error", "")
+    ssh.run(test)
+    assert ssh.host_a.logins == []
+
+
 def test_grant_that_ends_during_a_command(ssh):
     """What runs is finished; the next command needs a new grant."""
     ssh.grant({"host-a": "root"})
@@ -234,6 +248,21 @@ def test_file_permissions_take_digits_only(ssh, mode):
     assert "mode must be octal digits" in r["error"] and ssh.host_a.logins == []
 
 
+def test_permissions_that_are_not_octal_change_nothing(ssh):
+    ssh.grant({"host-a": "root"})
+    (ssh.host_a.disk / "x").write_text("old")
+    r = ssh.run(lambda: ssh.srv.write_file("host-a", "x", "new", mode="0689"))
+    assert (ssh.host_a.disk / "x").read_text() == "old" and "mode must be octal digits" in r.get("error", "")
+
+
+def test_empty_file_is_written(ssh, limits):
+    ssh.grant({"host-a": "root"})
+    (ssh.host_a.disk / "x").write_text("old")
+    r = ssh.run(lambda: ssh.srv.write_file("host-a", "x", "", mode="0600"))
+    file = ssh.host_a.disk / "x"
+    assert r.get("exit_status") == 0 and file.read_text() == "" and file.stat().st_mode & 0o777 == 0o600
+
+
 def test_failed_write_is_reported(ssh):
     ssh.grant({"host-a": "root"})
     r = ssh.run(lambda: ssh.srv.write_file("host-a", "./missing/folder/x", "text"))
@@ -281,6 +310,23 @@ def test_protocol_names_every_call_but_never_contents_or_keys(ssh, capsys, caplo
         ("exec", "agent"), ("read_file", "agent"), ("exec", "agent-admin"), ("write_file", "agent-admin")]
     for secret in ("stays-private", "PRIVATE KEY", "test-secret", "cert-v01"):
         assert secret not in out + caplog.text
+
+
+def test_refused_calls_are_in_the_protocol(ssh, capsys):
+    """README: "Every call is one JSON line in the container log"."""
+    ssh.grant({"host-b": "off"})
+
+    async def test():
+        await ssh.srv.exec_root("host-a", "id")
+        await ssh.srv.write_file("host-a", "x", "text-that-stays-private")
+        await ssh.srv.exec("host-b", "id")
+        await ssh.srv.read_file("host-b", "x")
+    ssh.run(test)
+    lines = audit(capsys)
+    assert [(x["level"], x["audit"], x["user"], x["host"]) for x in lines] == [
+        ("warn", "exec", "agent-admin", "host-a"), ("warn", "write_file", "agent-admin", "host-a"),
+        ("warn", "exec", "agent", "host-b"), ("warn", "read_file", "agent", "host-b")]
+    assert all(x["error"] in x["msg"] for x in lines) and "stays-private" not in str(lines)
 
 
 def test_only_the_public_key_is_published(ssh):
